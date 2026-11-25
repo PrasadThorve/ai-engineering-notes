@@ -7,6 +7,4 @@ Tap a question to open it.
 
 **Status:** answer to be added.
 
-**Source:** AI System Design guide by Amit Shekhar, Case Study 3.
-
 </details>
