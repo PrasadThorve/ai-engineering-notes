@@ -200,7 +200,28 @@ Think out loud, explain **why** for every choice, and check in with the intervie
 
 ## Flashcards
 
-What are the 8 steps of AI system design? :: Requirements, AI Objective, Data Preparation, Architecture Design, Model Selection and Prompting, Evaluation, Deployment and Serving, Monitoring
-When is RAG the right pattern? :: When users ask questions about private documents or data the model wasn't trained on
-Why build an evaluation set early? :: So you can tell whether every later change is an improvement or a regression
-What is the most common AI system design mistake? :: Over-engineering: adding complexity before it is needed
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>What are the 8 steps of AI system design?</b></summary>
+
+Requirements, AI Objective, Data Preparation, Architecture Design, Model Selection and Prompting, Evaluation, Deployment and Serving, Monitoring.
+</details>
+
+<details>
+<summary><b>When is RAG the right pattern?</b></summary>
+
+When users ask questions about private documents or data the model wasn't trained on.
+</details>
+
+<details>
+<summary><b>Why build an evaluation set early?</b></summary>
+
+So you can tell whether every later change is an improvement or a regression.
+</details>
+
+<details>
+<summary><b>What is the most common AI system design mistake?</b></summary>
+
+Over-engineering: adding complexity before it is needed.
+</details>

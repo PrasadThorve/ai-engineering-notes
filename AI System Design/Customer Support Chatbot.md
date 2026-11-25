@@ -197,7 +197,28 @@ Don't over-engineer. Start with the simplest design that works and add complexit
 
 ## Flashcards
 
-Why use pgvector instead of a dedicated vector database here? :: The index is small (about 550 chunks), so a separate vector DB adds cost and complexity for no benefit
-Why retrieve 50 chunks and then rerank to 5? :: Retrieve wide for recall, then the reranker picks the most relevant few, which improves answers without sending more tokens
-Why raise the load balancer timeout for SSE? :: Default timeouts (often 30 seconds) can cut off long streamed answers
-What does a rising escalation rate usually signal? :: The bot is refusing more than usual, so something may be broken, like retrieval
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>Why use pgvector instead of a dedicated vector database here?</b></summary>
+
+The index is small (about 550 chunks), so a separate vector database adds cost and complexity for no benefit.
+</details>
+
+<details>
+<summary><b>Why retrieve 50 chunks and then rerank to 5?</b></summary>
+
+Retrieve wide so the right chunks are included, then the reranker picks the most relevant few. Answers improve without sending more tokens to the LLM.
+</details>
+
+<details>
+<summary><b>Why raise the load balancer timeout for SSE?</b></summary>
+
+Default timeouts (often 30 seconds) can cut off long streamed answers.
+</details>
+
+<details>
+<summary><b>What does a rising escalation rate usually signal?</b></summary>
+
+The bot is refusing more than usual, so something may be broken, like retrieval.
+</details>
