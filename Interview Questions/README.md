@@ -1,5 +1,7 @@
 # Interview Questions
 
+System design questions are in [System Design Questions](System%20Design%20Questions/README.md).
+
 Tap a question to open it.
 
 <details>
