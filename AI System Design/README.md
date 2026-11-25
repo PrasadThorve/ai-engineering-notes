@@ -5,8 +5,7 @@ Tap a topic to open it.
 <details>
 <summary><b>How to Solve Any AI System Design Problem</b></summary>
 
-> [!NOTE]
-> Follow the same 8 steps every time: Requirements → AI Objective → Data Preparation → Architecture Design → Model Selection and Prompting → Evaluation → Deployment and Serving → Monitoring.
+> **In short:** Follow the same 8 steps every time: Requirements → AI Objective → Data Preparation → Architecture Design → Model Selection and Prompting → Evaluation → Deployment and Serving → Monitoring.
 > Start with the simplest design that works, and add complexity only when there is a clear reason.
 
 **Worked example:** [Customer Support Chatbot](Customer%20Support%20Chatbot.md), the same 8 steps applied to one real problem.
