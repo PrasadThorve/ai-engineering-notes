@@ -23,7 +23,12 @@
 
 ---
 
-## Step 1: Requirements
+## The 8 steps in detail
+
+Tap a step to open it.
+
+<details>
+<summary><b>Step 1: Requirements</b></summary>
 
 **Goal:** understand the problem completely before designing anything. Never jump straight to drawing boxes.
 
@@ -41,10 +46,10 @@
 - **Privacy and compliance:** Is there personal data? Any rules to follow?
 
 **Tip:** turn the answers into numbers you can use later. Scale, latency and budget decide most design choices.
+</details>
 
----
-
-## Step 2: AI Objective
+<details>
+<summary><b>Step 2: AI Objective</b></summary>
 
 **Goal:** turn the business problem into a clear AI task.
 
@@ -59,10 +64,10 @@
 - Steps are fixed and repeatable → **Fixed workflow**
 - Classify or extract information → **A single LLM call** with structured output
 - The model can't learn the needed style or format through prompting → **Fine-tuning** (last option, not first)
+</details>
 
----
-
-## Step 3: Data Preparation
+<details>
+<summary><b>Step 3: Data Preparation</b></summary>
 
 **Goal:** decide which data we need and clean it before using it.
 
@@ -80,10 +85,10 @@
 - Remove duplicates.
 
 **Tip:** build the evaluation set early. Without it you can't tell whether any later change helped.
+</details>
 
----
-
-## Step 4: Architecture Design
+<details>
+<summary><b>Step 4: Architecture Design</b></summary>
 
 **Goal:** draw the main components and walk one request through them from start to finish. This is the most important part of the interview.
 
@@ -100,10 +105,10 @@
 - **Queue / async workers:** only if there are long-running jobs.
 
 **Tip:** for every component, say **why** you need it. If you can't explain why, leave it out.
+</details>
 
----
-
-## Step 5: Model Selection and Prompting
+<details>
+<summary><b>Step 5: Model Selection and Prompting</b></summary>
 
 **Goal:** choose the models and write the system prompt.
 
@@ -119,10 +124,10 @@
 - Keep the fixed part of the prompt at the start and unchanged, so **prompt caching** can reuse it.
 
 **Tip:** explain the trade-off: bigger models are better at hard questions but slower and more expensive. Routing gives you both.
+</details>
 
----
-
-## Step 6: Evaluation
+<details>
+<summary><b>Step 6: Evaluation</b></summary>
 
 **Goal:** prove the system works before launch, and catch regressions after every change.
 
@@ -134,10 +139,10 @@
 - **Human review:** people check a random sample of real conversations regularly.
 
 **Rule:** run the evals every time you change the prompt, the model, the chunking or the retrieval. Without evals, you can't tell an improvement from a regression.
+</details>
 
----
-
-## Step 7: Deployment and Serving
+<details>
+<summary><b>Step 7: Deployment and Serving</b></summary>
 
 **Goal:** ship the system safely, reliably and within budget.
 
@@ -151,10 +156,10 @@
   - **Output:** catch off-topic answers and personal data leaking out.
 - **Privacy:** never log full prompts and answers without removing personal data first.
 - **Rollout:** release to a small share of users first (canary), watch the metrics, then release to everyone.
+</details>
 
----
-
-## Step 8: Monitoring
+<details>
+<summary><b>Step 8: Monitoring</b></summary>
 
 **Goal:** make sure the system keeps working well after launch.
 
@@ -168,16 +173,20 @@
 - **Retrieval health:** is search still finding relevant chunks? Is the reranker still helping?
 
 **Alerts:** set limits on cost, latency, user satisfaction, faithfulness and escalation rate. When an alert fires: investigate, fix, re-run the evals, then deploy the fix.
+</details>
 
 ---
 
-## Golden rule: don't over-engineer
+## Tips for the interview
+
+<details>
+<summary><b>Golden rule: don't over-engineer</b></summary>
 
 Start with the simplest design that works, even a single LLM call. Add a vector database, an agent or extra models **only when there is a clear need**. You can always add them later. Adding complexity too early is the most common mistake.
+</details>
 
----
-
-## How to use this in an interview (about 45 minutes)
+<details>
+<summary><b>How to use this in an interview (about 45 minutes)</b></summary>
 
 - **Steps 1–2 (≈ 8 min):** clarify requirements, define the AI objective, state assumptions.
 - **Step 3 (≈ 4 min):** data sources and cleaning.
@@ -187,14 +196,15 @@ Start with the simplest design that works, even a single LLM call. Add a vector 
 - **End (≈ 3 min):** trade-offs, and what you would add with more time.
 
 Think out loud, explain **why** for every choice, and check in with the interviewer ("Does this direction make sense?").
+</details>
 
----
-
-## Interview Q
+<details>
+<summary><b>Interview Q</b></summary>
 
 **Q:** How do you approach an AI system design question?
 
 **A (30 sec):** "I follow eight steps. First I clarify requirements: use cases, scale, latency, budget and what data we have. Then I define the AI objective, the input and output, and pick a pattern like RAG or an agent. Next I cover data preparation, then the architecture, walking one request through it, then model choice and prompting. After that I explain how I'd evaluate it, how I'd deploy it safely with guardrails and a canary rollout, and what I'd monitor in production. Throughout, I start simple and only add complexity when it's needed."
+</details>
 
 ---
 
