@@ -231,3 +231,175 @@ Over-engineering: adding complexity before it is needed.
 </details>
 
 </details>
+
+<details>
+<summary><b>Caching Techniques: KV, Prompt, Semantic and Embedding Cache</b></summary>
+
+> **In short:** Each cache skips a different piece of repeated work.
+> - **KV Cache** speeds up the next-token generation inside one request.
+> - **Prompt Cache** speeds up repeated long prompts across requests.
+> - **Semantic Cache** skips the LLM call entirely when a similar question was answered before.
+> - **Embedding Cache** skips the embedding model when the same text is seen again.
+
+---
+
+## The 4 caches at a glance
+
+| Cache | What it stores | Works across | What it skips | Who sets it up |
+|---|---|---|---|---|
+| KV Cache | Attention data (keys and values) of tokens already processed | One request | Re-processing earlier tokens for every new token | The inference server, automatically |
+| Prompt Cache | The processed start (prefix) of a long prompt | Many requests with the same prompt start | Re-reading the repeated part of the prompt | The model provider or inference server. You order the prompt so it can hit |
+| Semantic Cache | Past question → its final answer | Many requests and users | The whole LLM call | You, in the app |
+| Embedding Cache | Text → its embedding vector | Many requests and indexing runs | The embedding model call | You, in the app |
+
+---
+
+## 1. KV Cache
+
+**What it is:** an LLM writes its answer one token at a time. To write each new token, it needs attention data called **keys (K) and values (V)** for every token that came before. The KV cache keeps the K and V of tokens already processed, so for each new token the model only computes K and V for that one token instead of the whole sequence again.
+
+**Simple example:** the model is writing a 500-token answer. At token 400, without a KV cache it would re-process the prompt and all 399 tokens it already wrote. With the KV cache it reuses them and only processes token 400. It's like reading a book: you remember the pages you've read, you don't start again from page 1 for every new page.
+
+**Where it lives:** in GPU memory on the inference server. It's built while the model reads the prompt (the **prefill** step) and grows by one token at a time while it writes (the **decode** step). It's thrown away when the request ends.
+
+**Trade-off:** it uses a lot of GPU memory, and it grows with prompt length and with the number of users served together. The memory left for the KV cache often decides how many users one GPU can handle at once.
+
+**Who manages it:** the inference server, so you don't build it yourself. For example, vLLM's **PagedAttention** stores it in small blocks so less memory is wasted. Model designs like **Grouped-Query Attention (GQA)** and storing the cache in lower precision (quantization) make it smaller.
+
+**Key point:** the KV cache makes writing each new token faster (better TPS). It does not make the model read a brand-new prompt faster (TTFT). That's what the prompt cache helps with.
+
+---
+
+## 2. Prompt Cache
+
+Also called **prefix caching** or **context caching**.
+
+**What it is:** many requests start with the same long text: the system prompt, tool definitions, a big document. The prompt cache saves the processed version (the KV cache) of that repeated start, so the next request with exactly the same start skips re-processing it and only processes the new part.
+
+**Simple example:** a support bot has a 3,000-token system prompt and a 30-token user question. Without prompt caching, all 3,030 tokens are processed on every request. With it, the 3,000-token start comes from the cache and only the 30-token question is processed fresh.
+
+**The rule: same start, exact match.** It matches from the beginning of the prompt, token by token. One changed character near the top (like a timestamp or the user's name) breaks the cache from that point onwards.
+- Put **fixed content first:** system prompt → tool definitions → fixed documents and examples.
+- Put **changing content last:** retrieved chunks, the user's question, today's date, user details.
+
+**What it saves:**
+- **Latency:** lower TTFT, because the cached part skips the prefill step. The longer the cached part, the bigger the gain.
+- **Cost:** cached input tokens are billed much cheaper. For example, at Anthropic a cache read costs 10% of the normal input price, and writing to the cache costs a little extra (1.25× for the default 5-minute cache). OpenAI caches automatically on prompts of about 1,024 tokens or more.
+
+**Things to know:**
+- **Short-lived:** entries expire after a few minutes without use (Anthropic's default is 5 minutes, with a 1-hour option). It pays off when the same prompt is sent often.
+- **Minimum size:** only long prompts are cached, usually about 1,024 tokens or more.
+- **Same answer:** it changes only speed and cost, never the model's output.
+- **Self-hosted:** vLLM calls it Automatic Prefix Caching. SGLang does it with RadixAttention.
+- Prices and limits change often, so check the provider's docs before quoting numbers.
+
+---
+
+## 3. Semantic Cache
+
+**What it is:** a cache of **past questions and their final answers**, matched by **meaning**, not exact words. A new question is embedded and compared with past questions. If one is similar enough, the saved answer is returned straight away, with no LLM call at all.
+
+**Simple example:** yesterday a user asked "How do I reset my password?" and the bot answered. Today another user asks "I forgot my password, how can I change it?" The words are different but the meaning is the same, so the semantic cache returns yesterday's answer in milliseconds instead of seconds.
+
+**How it works:**
+1. Embed the new question.
+2. Search the cache (a vector store) for the most similar past question.
+3. If the similarity is above a threshold (for example 0.95 cosine similarity), it's a **hit**: return the saved answer.
+4. If not, it's a **miss**: call the LLM as usual, then save the question's embedding and the answer in the cache.
+
+**What it saves:** the most of all four caches, because it skips the whole LLM call (both cost and seconds of waiting). A cheap embedding call and a vector search replace it.
+
+**Risks and how to handle them:**
+- **Wrong hit:** two questions look similar but need different answers, like "How do I cancel my order?" and "How do I cancel my subscription?" Keep the threshold strict and test it on real questions.
+- **Personal answers:** "What's my current plan?" depends on who is asking. Don't cache these, or keep a separate cache per user.
+- **Old answers:** saved answers go out of date when the documents change. Set an expiry time (TTL) and clear related entries when documents are updated.
+
+**Tip:** put a simple **exact-match cache** (a hash of the cleaned-up question) in front of it. It's even cheaper and can't return a wrong hit.
+
+**Common tools:** Redis with vector search, GPTCache, or any vector database.
+
+---
+
+## 4. Embedding Cache
+
+**What it is:** a key-value store of **text → its embedding vector**. Before calling the embedding model, check whether this exact text has been embedded before. If yes, reuse the saved vector.
+
+**Simple example:** a help center has 500 articles and is re-indexed every night. Only 5 articles changed today. With an embedding cache, only the chunks from those 5 articles go to the embedding model, and every other chunk reuses its saved vector. The same works for user queries: if "reset password" is asked 1,000 times, it's embedded once.
+
+**How it works:**
+- **Key:** a hash of the text + the embedding model's name and version.
+- **Value:** the vector.
+- **Storage:** Redis, any key-value store, or a database table. (LangChain has a ready-made `CacheBackedEmbeddings` wrapper.)
+
+**Things to know:**
+- **Exact match only:** any change in the text, even one character, gives a new key. Clean the text the same way every time (for example, trim extra spaces) to get more hits.
+- **Always put the model name in the key:** vectors from different embedding models can't be compared. When you switch models, the old cached vectors must not be reused.
+- **Where it helps:** indexing, re-indexing and repeated queries. It also makes the semantic cache cheaper, because that needs an embedding of every question.
+
+---
+
+## How they work together in one request
+
+Example: a customer support chatbot.
+
+1. The user asks a question.
+2. **Embedding cache:** has this exact question been embedded before? Reuse the vector, or call the embedding model and save the result.
+3. **Semantic cache:** was a similar question answered before? If yes, return that answer. Done, with no LLM call.
+4. If not, retrieve the chunks and build the prompt, with the fixed system prompt first.
+5. **Prompt cache:** the provider reuses the processed system prompt, so only the chunks and the question are processed fresh.
+6. **KV cache:** while the LLM writes the answer, each new token reuses the attention data of the tokens before it.
+7. Save the question and the answer in the semantic cache for next time.
+
+**Monitor the hit rate of each cache.** A low hit rate means the cache isn't helping. For example, something at the start of the prompt keeps changing, or the semantic threshold is too strict.
+
+---
+
+## Interview Q
+
+**Q:** What caching techniques would you use in an LLM application?
+
+**A (45 sec):** "I think of caching at four levels. Inside the model, the KV cache stores the attention data of earlier tokens so each new token is generated faster. The inference server handles that. Across requests, prompt caching reuses the processed start of a long, repeated prompt, so I put the fixed system prompt and tool definitions first and the changing parts last. That cuts TTFT and input cost. In the application, a semantic cache returns a saved answer when a similar question was answered before, which skips the LLM call completely. There I'd use a strict similarity threshold, never cache personal answers, and expire entries when documents change. And an embedding cache stores text-to-vector results, keyed by a hash of the text plus the model name, so re-indexing and repeated queries don't call the embedding model again. Then I'd track the hit rate of each cache."
+
+---
+
+## Flashcards
+
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>Which cache skips the LLM call completely?</b></summary>
+
+The semantic cache. It returns a saved answer when a similar question was answered before.
+</details>
+
+<details>
+<summary><b>KV cache vs prompt cache: what's the difference?</b></summary>
+
+The KV cache works inside one request, so each new token is faster. The prompt cache keeps the processed start of a prompt and reuses it across requests, so repeated long prompts are read faster and cost less.
+</details>
+
+<details>
+<summary><b>Why put the fixed system prompt at the start of the prompt?</b></summary>
+
+Prompt caching matches from the beginning. Anything that changes near the top breaks the cache from that point onwards.
+</details>
+
+<details>
+<summary><b>What does the KV cache cost?</b></summary>
+
+GPU memory. It grows with prompt length and the number of users served together, which limits how many users one GPU can handle.
+</details>
+
+<details>
+<summary><b>What is the main risk of a semantic cache?</b></summary>
+
+A wrong hit: returning the saved answer for a question that looks similar but needs a different answer. Stale and personal answers are risks too.
+</details>
+
+<details>
+<summary><b>Why include the model name in an embedding cache key?</b></summary>
+
+Vectors from different embedding models can't be compared, so a model change must not reuse old vectors.
+</details>
+
+</details>
