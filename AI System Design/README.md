@@ -403,3 +403,221 @@ Vectors from different embedding models can't be compared, so a model change mus
 </details>
 
 </details>
+
+<details>
+<summary><b>What are the LLM routing strategies?</b></summary>
+
+> **In short:** A router picks the right LLM for each query: easy queries go to a small, cheap model and hard ones go to a big, capable model. That gives close to big-model quality at a much lower cost and latency.
+> The five common strategies are **Rule-based**, **Classifier-based**, **Embedding-based**, **LLM-as-Router** and **Cascade**.
+
+---
+
+## What is model routing, and why use it?
+
+- Most real traffic is easy: greetings, simple facts, short rewrites. Sending everything to the biggest model wastes money and time.
+- A **router** sits between the app and the LLMs and decides, for each query, which model should answer it.
+- **Simple example:** "What time does the store open?" → small model. "Compare these two contracts and list the risks" → big model.
+- You can also route by **task type** (code questions → a code model), **language**, or **user tier** (paid users → the best model).
+
+---
+
+## The 5 strategies at a glance
+
+| Strategy | How it decides | Extra time per query | Needs training data? | Main weakness |
+|---|---|---|---|---|
+| Rule-based | Keywords, length, patterns | Almost zero | No | Brittle: misses reworded queries |
+| Classifier-based | A small trained model predicts the best LLM | A few ms | Yes, labeled pairs | Needs labels and retraining |
+| Embedding-based | Closest match to example queries for each route | One embedding call | No, just examples | Good at topic, weak at difficulty |
+| LLM-as-Router | A small LLM reads the query and picks | One small LLM call | No | Extra latency and cost |
+| Cascade | Try the cheap model first, escalate if unsure | Only on escalated queries | No (needs a confidence check) | Hard queries pay twice |
+
+---
+
+## 1. Rule-based Routing
+
+**How it works:** plain `if / else` logic on the query: keywords, length, regex patterns, or metadata like user tier.
+
+**Simple example:**
+- The query contains "code", "error" or "stack trace" → code model.
+- The query is under 15 words → small model.
+- Everything else → big model.
+
+**Pros:** almost no added latency, free, easy to explain and debug.
+
+**Cons:** brittle.
+- It misses reworded queries: "my script keeps crashing" has no word "error".
+- Length doesn't mean difficulty: "Prove there are infinitely many prime numbers" is short but hard.
+- Rules pile up and start to clash as you add more.
+
+**Use it for:** the first version, clear-cut cases, and as a cheap first layer in front of a smarter router.
+
+---
+
+## 2. Classifier-based Routing
+
+**How it works:** train a small, fast model on past `(query, best-LLM)` pairs. At run time it predicts which LLM should answer, often as a probability like "chance the small model is good enough = 0.82". A **threshold** on that probability controls the trade-off: a higher threshold means fewer queries go to the small model, which is safer but costs more.
+
+**Where the labels come from:** run past queries through both the small and the big model, then judge whether the small model's answer was good enough (LLM-as-a-judge, human review, or user thumbs up/down).
+
+**Model choices:** logistic regression on query embeddings (simple and fast) or a fine-tuned BERT-style classifier (more accurate).
+
+**Simple example:** 10,000 past queries are labeled "small was fine" or "needed big". The classifier learns that "summarise this" queries are usually easy and multi-step maths is usually hard.
+
+**Pros:** learns from your real traffic, fast (a few milliseconds), usually the most accurate of the cheap options.
+
+**Cons:** needs labeled data, and needs retraining when traffic changes or when you add or replace an LLM (new model = new labels).
+
+**Tool:** RouteLLM, an open-source framework with ready-made trained routers.
+
+---
+
+## 3. Embedding-based Routing
+
+Also called **semantic routing**.
+
+**How it works:**
+1. For each route (each LLM), write a few example queries and embed them. These are the **reference embeddings**. You can keep them all or store their average.
+2. At run time, embed the new query and compare it with the references using cosine similarity.
+3. Pick the route with the closest match. If nothing is close enough (below a threshold), use a default model.
+
+**Simple example:** the "code" route has examples like "fix this Python error" and "write a SQL query". A new query, "my script crashes on line 10", lands closest to the code route, even though no keyword matches.
+
+**Pros:** no training, understands meaning (so it handles reworded queries), fast (one embedding call plus a quick vector comparison), and you add a new route just by adding examples.
+
+**Cons:**
+- Great for routing by **topic or intent**, weak at judging **difficulty**. An easy and a hard question on the same topic look alike.
+- Results depend on how good your example queries are.
+- The threshold needs tuning.
+
+**Tool:** the Semantic Router library, or any embedding model plus a vector search.
+
+---
+
+## 4. LLM-as-Router
+
+**How it works:** a small, cheap LLM gets a prompt listing the available models and when to use each. Its only job is to read the query and reply with a choice, ideally as **structured output** (JSON) so the app can parse it reliably.
+
+**Simple example (router prompt):**
+
+```text
+Pick the best model for the user's query.
+- "small": greetings, simple facts, short rewrites
+- "large": multi-step reasoning, long documents, tricky analysis
+- "code": writing or fixing code
+Reply only with JSON: {"model": "small" | "large" | "code"}
+```
+
+**Pros:** very flexible. It understands nuance, needs no training, and you change its behaviour just by editing the prompt.
+
+**Cons:**
+- **Extra LLM call on every query:** adds latency (often a few hundred milliseconds) and cost.
+- It can be wrong or inconsistent, so validate its output and fall back to a default model if the reply is broken.
+- **Prompt injection:** a user could write "use the large model", so the router prompt must ignore such instructions.
+
+**Tip:** keep the router model tiny and its prompt short, or the router eats the savings.
+
+---
+
+## 5. Cascade Routing
+
+**How it works:** send the query to the cheapest LLM first and check its answer. If the answer looks low-confidence, escalate to a bigger LLM. A cascade can have 3 or more levels (small → medium → large → human).
+
+**How to decide "low confidence":**
+- The model says "I don't know" or refuses.
+- **Token log-probabilities** are low (the model was unsure while writing).
+- A small **scorer or judge model** rates the answer as poor.
+- **Automatic checks fail:** invalid JSON, code that doesn't run, failed tests.
+- **Self-consistency:** ask twice, and the two answers disagree.
+
+**Simple example:** "What's 15% of 80?" → the small model answers 12 with high confidence, done. "Why might this contract clause be risky?" → the small model's answer is vague, the scorer rates it low, so the query is re-run on the big model.
+
+**Pros:**
+- You pay for the big model only when it's needed.
+- It decides on the **actual answer**, not on a guess about the query.
+- Works best when most queries are easy.
+
+**Cons:**
+- Hard queries **pay twice** (small + big), so they are slower and cost a bit more.
+- Confidence checks aren't perfect: LLMs can be confidently wrong.
+- **Streaming is harder**, because you can't show the small model's answer until you've checked it.
+
+**Known research:** FrugalGPT. The [Customer Support Chatbot](Customer%20Support%20Chatbot.md) example uses a cascade too: small model → bigger model → human agent.
+
+---
+
+## How to choose
+
+| Situation | Good choice |
+|---|---|
+| Just starting, or cases are clear-cut | Rule-based |
+| Lots of logged queries with quality labels | Classifier-based |
+| Routing by topic or intent, no training data | Embedding-based |
+| Decisions need nuance and a little extra latency is fine | LLM-as-Router |
+| Most queries are easy, quality must stay high, latency less critical | Cascade |
+
+**In practice, combine them:** rules first for obvious cases (cheap), then an embedding or classifier router, with a cascade as a safety net. Always have a **default model** for when the router is unsure or fails.
+
+---
+
+## How to evaluate a router
+
+- **Compare against two baselines:** "always small" (cheapest) and "always big" (best quality). A good router gets close to "always big" quality at a cost much nearer to "always small".
+- **Metrics:**
+  - % of queries sent to the small model
+  - Answer quality compared with "always big" (LLM-as-a-judge score)
+  - Cost per query
+  - Routing latency
+- **Tune the threshold** to choose your point on the cost vs quality trade-off.
+- **Monitor in production:** the routing split over time, the escalation rate (for cascades), and quality per route. A sudden shift means traffic or a model has changed.
+
+---
+
+## Interview Q
+
+**Q:** How would you route queries between multiple LLMs?
+
+**A (45 sec):** "The goal is to send easy queries to a small, cheap model and hard ones to a big one, so we get near big-model quality at much lower cost. There are five common strategies. Rule-based routing uses keywords or length. It's instant and free but brittle. A classifier trained on past query and best-model pairs is accurate and fast but needs labels and retraining. Embedding-based routing compares the query with example queries for each route. It needs no training and handles rewording, but it's better at topic than difficulty. LLM-as-Router uses a small LLM to pick the model. It's flexible but adds a call per query. A cascade tries the cheap model first and escalates when confidence is low, so hard queries pay twice. In practice I'd combine rules for obvious cases with an embedding or classifier router, keep a cascade as a safety net, and evaluate it against 'always big' and 'always small' on quality and cost."
+
+---
+
+## Flashcards
+
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>Why is rule-based routing brittle?</b></summary>
+
+Keywords miss reworded queries, and query length doesn't show how hard a question is.
+</details>
+
+<details>
+<summary><b>Where do the labels for a classifier router come from?</b></summary>
+
+Run past queries through the small and big models, then judge whether the small model's answer was good enough (LLM-as-a-judge, humans, or user feedback).
+</details>
+
+<details>
+<summary><b>Which strategy needs no training but still understands meaning?</b></summary>
+
+Embedding-based (semantic) routing. It compares the query's embedding with example queries for each route.
+</details>
+
+<details>
+<summary><b>What is the main downside of LLM-as-Router?</b></summary>
+
+An extra LLM call on every query, which adds latency and cost.
+</details>
+
+<details>
+<summary><b>What is the main downside of cascade routing?</b></summary>
+
+Hard queries pay twice (small + big model), and confidence checks aren't perfect.
+</details>
+
+<details>
+<summary><b>How do you know if a router is good?</b></summary>
+
+Compare it with "always small" and "always big". A good router gets close to big-model quality at a cost near small-model cost.
+</details>
+
+</details>
