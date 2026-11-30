@@ -621,3 +621,261 @@ Compare it with "always small" and "always big". A good router gets close to big
 </details>
 
 </details>
+
+<details>
+<summary><b>SSE (Server-Sent Events): Streaming LLM Responses (with code)</b></summary>
+
+> **In short:** SSE lets the server **push data to the client over one long-lived HTTP response**, piece by piece. LLM apps use it to stream the answer **token by token**, so users see words appear in under a second instead of waiting for the full answer.
+> It's **one-way** (server → client), plain HTTP, simple text format (`data: ...` followed by a blank line), and browsers reconnect automatically.
+
+---
+
+## Why LLM apps use SSE
+
+- An LLM may take **10–20 seconds** to write a full answer. Without streaming, the user stares at a spinner the whole time.
+- With streaming, the first words show up after the **TTFT** (often under 1 second), and the rest flows in as it's generated. The total time is the same, but it **feels much faster**.
+- LLM APIs themselves (OpenAI, Anthropic and others) stream their responses to you using SSE.
+
+**Simple example:** in a chat app you ask a question, and the answer appears word by word, like someone typing. That's SSE.
+
+---
+
+## How SSE works
+
+1. The client sends a normal HTTP request.
+2. The server replies with the header `Content-Type: text/event-stream` and **keeps the connection open**.
+3. The server sends **events** whenever it has new data. Each event is a few text lines ending with a **blank line**.
+4. The server closes the connection when it's done (often after sending a final `[DONE]` event).
+
+**The message format (plain text):**
+
+```text
+data: {"token": "Hello"}
+
+data: {"token": " world"}
+
+event: error
+data: {"message": "model timed out"}
+
+id: 42
+data: {"token": "!"}
+
+: this is a comment, used as a heartbeat to keep the connection alive
+
+data: [DONE]
+
+```
+
+| Field | Meaning |
+|---|---|
+| `data:` | The payload (usually JSON). Required. |
+| `event:` | Optional event type (for example `error`, `done`). The default type is `message`. |
+| `id:` | Optional event ID. On reconnect, the browser sends `Last-Event-ID` so the server can resume. |
+| `retry:` | Optional: how many milliseconds the browser waits before reconnecting. |
+| `: text` | A comment. The client ignores it. Used as a **heartbeat**. |
+
+---
+
+## Server code (FastAPI + streaming LLM)
+
+```python
+# pip install fastapi uvicorn anthropic
+import json
+from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
+from anthropic import AsyncAnthropic
+
+app = FastAPI()
+client = AsyncAnthropic()
+
+@app.post("/chat")
+async def chat(request: Request):
+    body = await request.json()
+    question = body["question"]
+
+    async def event_stream():
+        try:
+            async with client.messages.stream(
+                model="claude-haiku-5-5",
+                max_tokens=1024,
+                messages=[{"role": "user", "content": question}],
+            ) as stream:
+                async for text in stream.text_stream:
+                    if await request.is_disconnected():   # user closed the tab
+                        break                             # stop generating = stop paying
+                    # json.dumps escapes newlines, so a token can't break the SSE format
+                    yield f"data: {json.dumps({'token': text})}\n\n"
+            yield "data: [DONE]\n\n"
+        except Exception as e:
+            yield f"event: error\ndata: {json.dumps({'message': str(e)})}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",   # tell Nginx not to buffer the stream
+        },
+    )
+
+# Run: uvicorn app:app --reload
+```
+
+**What's happening:**
+- `event_stream()` is an **async generator**. Each `yield` sends one SSE event to the client immediately.
+- Every token from the LLM is wrapped as `data: {...}\n\n`. The `\n\n` (blank line) ends the event.
+- If the user leaves, we **stop the LLM stream**, so we don't pay for tokens nobody will read.
+- Errors are sent as an `error` event, because the HTTP status (200) has already been sent once streaming starts.
+
+---
+
+## Client code
+
+### Option 1: Browser `EventSource` (simplest, but GET only)
+
+```javascript
+const source = new EventSource("/chat-stream?question=What+is+RAG");
+
+source.onmessage = (e) => {
+  if (e.data === "[DONE]") { source.close(); return; }
+  const { token } = JSON.parse(e.data);
+  document.getElementById("answer").textContent += token;
+};
+
+source.addEventListener("error", () => source.close());
+```
+
+**Limitation:** `EventSource` only supports **GET** requests, with no request body and no custom headers (like `Authorization`). Chat apps usually need POST, so they use Option 2.
+
+### Option 2: `fetch` + stream reader (POST, custom headers): what chat apps use
+
+```javascript
+const res = await fetch("/chat", {
+  method: "POST",
+  headers: { "Content-Type": "application/json", "Authorization": "Bearer <token>" },
+  body: JSON.stringify({ question: "What is RAG?" }),
+});
+
+const reader = res.body.getReader();
+const decoder = new TextDecoder();
+let buffer = "";
+
+while (true) {
+  const { value, done } = await reader.read();
+  if (done) break;
+  buffer += decoder.decode(value, { stream: true });
+
+  const events = buffer.split("\n\n");   // events end with a blank line
+  buffer = events.pop();                 // keep any half-received event for the next read
+
+  for (const event of events) {
+    const line = event.split("\n").find((l) => l.startsWith("data: "));
+    if (!line) continue;                 // skip comments / heartbeats
+    const data = line.slice(6);
+    if (data === "[DONE]") return;
+    document.getElementById("answer").textContent += JSON.parse(data).token;
+  }
+}
+```
+
+**Why the buffer?** Network chunks don't line up with events. One chunk can contain half an event, or three events. So you collect text and only process **complete** events (ending in `\n\n`).
+
+### Option 3: Python client (for testing)
+
+```python
+import httpx, json
+
+with httpx.stream("POST", "http://localhost:8000/chat",
+                  json={"question": "What is RAG?"}, timeout=None) as r:
+    for line in r.iter_lines():
+        if line.startswith("data: "):
+            data = line[6:]
+            if data == "[DONE]":
+                break
+            print(json.loads(data)["token"], end="", flush=True)
+```
+
+---
+
+## SSE vs WebSockets vs Polling
+
+| | SSE | WebSockets | Polling |
+|---|---|---|---|
+| **Direction** | Server → client only | Both ways | Client asks again and again |
+| **Protocol** | Plain HTTP | Separate protocol (upgraded from HTTP) | Plain HTTP |
+| **Reconnect** | Automatic (in `EventSource`) | You build it yourself | Not needed |
+| **Data** | Text only | Text and binary | Anything |
+| **Complexity** | Low | Higher | Low, but wasteful |
+| **Best for** | **LLM token streaming**, notifications, live feeds | Real-time two-way: voice agents, collaborative editing, games | Rare updates, simple setups |
+
+**Why SSE is usually enough for chat:** the user sends a message with a normal POST, and only the **answer** needs streaming, which is one-way. WebSockets are worth it when both sides talk continuously, like a **real-time voice agent** sending audio both ways.
+
+---
+
+## Production gotchas
+
+- **Proxy buffering:** Nginx and some proxies collect the whole response before sending it, so nothing streams. Turn off buffering (`proxy_buffering off;` in Nginx, or the `X-Accel-Buffering: no` header).
+- **Timeouts:** load balancers often close idle connections after about 30–60 seconds. Raise the timeout, and send a **heartbeat** comment (`: ping`) every 15–30 seconds during long pauses (for example while an agent is calling tools).
+- **Stop work on disconnect:** check whether the client left, and cancel the LLM call, or you keep paying for unused tokens.
+- **Errors mid-stream:** the 200 status is already sent, so report errors as an `event: error` message and let the client show it.
+- **Escape newlines:** a raw newline inside `data:` breaks the format. Send JSON (`json.dumps`) to be safe.
+- **Browser connection limit:** over HTTP/1.1, browsers allow only about 6 open connections per domain, so many SSE tabs can block each other. HTTP/2 removes this limit.
+- **Compression:** gzip middleware can buffer the stream. Disable it for SSE routes if tokens arrive in bursts.
+
+---
+
+## Interview Q
+
+**Q:** How would you stream LLM responses to the user, and why SSE?
+
+**A (45 sec):** "I'd use Server-Sent Events. The client sends the question with a POST. The server responds with `text/event-stream` and keeps the connection open, and as the LLM generates tokens, I yield each one as a `data:` event with JSON, ending with a `[DONE]` event. On the frontend I read the stream with fetch and a reader, because the browser's EventSource only supports GET. SSE fits because the answer only needs one-way streaming over plain HTTP, which is simpler than WebSockets, which I'd keep for two-way real-time cases like voice. In production I'd disable proxy buffering, raise load-balancer timeouts, send heartbeats, cancel generation when the client disconnects, and send errors as SSE events, since the status code is already sent."
+
+---
+
+## Flashcards
+
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>What Content-Type does an SSE response use?</b></summary>
+
+`text/event-stream`
+</details>
+
+<details>
+<summary><b>How does an SSE event end?</b></summary>
+
+With a blank line (`\n\n`). Each event has lines like `data: ...`, optionally with `event:`, `id:` or `retry:`.
+</details>
+
+<details>
+<summary><b>Why do chat apps often use fetch instead of EventSource?</b></summary>
+
+EventSource only supports GET with no body or custom headers. Chat apps need POST with a body and an Authorization header.
+</details>
+
+<details>
+<summary><b>SSE vs WebSockets?</b></summary>
+
+SSE is one-way (server → client) over plain HTTP, with automatic reconnect. WebSockets are two-way. Use SSE for token streaming and WebSockets for real-time two-way cases like voice.
+</details>
+
+<details>
+<summary><b>Why does streaming sometimes not work behind Nginx?</b></summary>
+
+Proxy buffering holds the whole response before sending it. Turn it off with `proxy_buffering off` or the `X-Accel-Buffering: no` header.
+</details>
+
+<details>
+<summary><b>Why send heartbeats in SSE?</b></summary>
+
+So load balancers and proxies don't close the connection as idle during long pauses (for example while an agent is calling tools).
+</details>
+
+<details>
+<summary><b>How do you report an error after streaming has started?</b></summary>
+
+Send it as an SSE event (for example `event: error`), because the HTTP status code was already sent.
+</details>
+
+</details>
