@@ -181,7 +181,7 @@ RAG **without embeddings or a vector database**. Information is found in other w
 
 ## 8. Adaptive RAG
 
-**How it works:** a **router** (see the routing strategies notes) first judges how hard the question is, then picks the right path:
+**How it works:** a **router** (see [LLM routing strategies](../AI%20System%20Design/README.md) in AI System Design) first judges how hard the question is, then picks the right path:
 - **Simple or general knowledge** → answer directly, no retrieval.
 - **Normal** → single-step RAG.
 - **Complex** → multi-step or agentic RAG.
@@ -246,7 +246,7 @@ RAG **without embeddings or a vector database**. Information is found in other w
 5. **Numbers and aggregations?** → **text-to-SQL**.
 6. **Multi-step, multi-source questions?** → **Agentic RAG**, with Corrective, Self or Adaptive ideas added as needed.
 
-**Golden rule:** start simple, measure with an evaluation set (precision@k, recall@k, faithfulness), and add complexity only when the numbers show you need it.
+**Golden rule:** start simple, measure with an evaluation set (precision@k, recall@k, faithfulness: see [Evaluation Metrics](../General%20Notes/README.md)), and add complexity only when the numbers show you need it.
 
 ---
 

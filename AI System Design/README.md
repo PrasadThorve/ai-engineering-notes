@@ -734,6 +734,7 @@ async def chat(request: Request):
 ### Option 1: Browser `EventSource` (simplest, but GET only)
 
 ```javascript
+// Needs a GET endpoint (here /chat-stream), because EventSource cannot send POST
 const source = new EventSource("/chat-stream?question=What+is+RAG");
 
 source.onmessage = (e) => {
