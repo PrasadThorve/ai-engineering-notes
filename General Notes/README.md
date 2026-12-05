@@ -265,3 +265,242 @@ How high the first relevant result appears: the average of 1 / rank of the first
 </details>
 
 </details>
+
+<details>
+<summary><b>LLM Hallucination: Why It Happens and How to Prevent It</b></summary>
+
+> **In short:** A hallucination is when an LLM gives an answer that **sounds confident and correct but is false**, or isn't supported by the context it was given.
+> - **Why it happens:** LLMs are trained to predict **plausible** next words, not **true** ones. On top of that: unclear prompts, missing or poor context in RAG, too much context, high temperature, and training that rewards guessing over saying "I don't know".
+> - **How to prevent it:** you can't remove it completely, only **reduce** it, using several layers: clear prompts that allow "I don't know", good retrieval, grounding with quotes and citations, low temperature for factual tasks, verification steps, guardrails and evals.
+
+---
+
+## What is a hallucination?
+
+An answer that is **fluent and believable, but wrong or made up**.
+
+**Simple examples:**
+- **Made-up facts:** ask for a person's birthday or the title of their PhD thesis, and the model confidently gives a wrong one.
+- **Fake sources:** it cites a research paper, URL or court case that doesn't exist.
+- **Ignoring the context:** the document says "Refunds take 7 days", but the model answers "Refunds take 30 days".
+
+### Two ways to classify hallucinations
+
+**1. Factuality vs faithfulness** (the common split for LLMs):
+- **Factuality hallucination:** the answer is wrong about **the real world**. Example: "The Eiffel Tower is in Rome."
+- **Faithfulness hallucination:** the answer doesn't follow **the given context or instructions**. Example: you ask for a summary of a document, and it adds a point the document never mentions.
+
+**2. Intrinsic vs extrinsic** (relative to the source or context):
+- **Intrinsic:** the answer **contradicts** the source. The document says "7 days", the answer says "30 days".
+- **Extrinsic:** the answer **adds something the source doesn't contain**, which can be neither confirmed nor disproved from it. The document says nothing about weekends, but the answer adds "refunds are not processed on weekends".
+
+**Why it matters:** in RAG systems, **faithfulness** is the main thing to measure: is every claim in the answer supported by the retrieved context?
+
+---
+
+## Part 1: Why do LLMs hallucinate? (causes)
+
+To prevent hallucinations, first understand **where they come from**. There are three levels: the **model itself**, the **input** we give it (prompt and context), and **how we generate** the output.
+
+### A. Causes inside the model (we can't change these directly)
+
+**1. LLMs predict plausible words, not true facts.**
+An LLM is trained to predict the next most likely token. It learns **patterns**, not a database of facts. When it doesn't know something, it still produces text that **looks** like a correct answer, because that's what it was trained to do.
+
+**2. Rare facts can't be learned reliably.**
+Common patterns (grammar, well-known facts) are learned well. **Rare, one-off facts** (a person's birthday, a small company's revenue, an exact figure in an obscure report) appear too rarely in the training data to be learned. These are where hallucinations happen most.
+
+**3. Training and evaluation reward guessing.**
+OpenAI's 2025 research ("Why Language Models Hallucinate") argues that most benchmarks score only **accuracy**. A guess is sometimes right, while "I don't know" always scores zero, so models learn to **guess confidently** instead of admitting uncertainty. It's like a student taking a multiple-choice exam with no negative marking: guessing always pays.
+
+**4. Knowledge cutoff.**
+The model only knows the world up to its training date. Ask about anything newer and it may answer with outdated or invented information.
+
+**5. Errors and bias in the training data.**
+If the training data contains mistakes, myths or outdated information, the model can repeat them.
+
+**6. Sycophancy (agreeing with the user).**
+Models are tuned to be helpful and agreeable, so they often go along with a **false premise** in the question instead of correcting it.
+
+### B. Causes from the input (prompt and context): your points, corrected and expanded
+
+**7. Poor, unclear or conflicting prompts** ✅ *(your point: correct)*
+- **Vague prompt:** "Tell me about the policy" → the model guesses which policy, and fills gaps with invented details.
+- **Conflicting instructions:** the system prompt says "only answer from the documents", but another line says "always give a complete answer". The model may break the first rule to satisfy the second.
+- **No permission to say "I don't know":** if the prompt implies an answer is always expected, the model will invent one.
+- **Leading questions with a false premise:** "Why did Einstein win two Nobel Prizes?" (he won one). The model may invent a reason for the second prize.
+- **Forcing exact details:** "List 10 research papers with links" pushes the model to make up papers and URLs when it can't recall 10 real ones.
+
+**8. Too much context** ✅ *(your point: correct, with one clarification)*
+There are two different problems here:
+- **More than the context window (overflow):** the input is cut off (truncated) or the request fails. If part of the instructions or documents is silently dropped, the model answers without that information.
+- **Within the window, but too long (the more common problem):** even when everything fits, quality **drops as the context gets longer**. This is often called **context rot**.
+  - **Lost in the middle:** models use information at the **start and end** of a long context better than information in the **middle**. A key fact buried in the middle of 30 chunks can be missed.
+  - **Distraction:** many irrelevant or similar-looking chunks can pull the model towards the wrong one.
+  - **Many models perform well below their advertised context length**, so "it fits in 1M tokens" doesn't mean it will be used well.
+
+**9. Missing, wrong or outdated context in RAG** ✅ *(your point: correct)*
+- **Retrieval failure:** the right chunk isn't retrieved (low recall@k), so the model fills the gap from its own memory or invents an answer.
+- **Wrong chunk retrieved:** a similar-looking but irrelevant chunk is retrieved, and the model answers from it. Example: asking about the 2026 leave policy and getting the 2023 policy.
+- **Conflicting chunks:** two documents disagree, and the model mixes them.
+- **Bad chunking:** the answer is split across two chunks, or a table loses its headers.
+
+**10. Tool failures in agents.**
+A tool call fails or returns nothing, and the model **writes a plausible result anyway** instead of reporting the error.
+
+### C. Causes during generation
+
+**11. High temperature** ⚠️ *(your point: partly correct)*
+- **What's right:** higher temperature makes the model pick **less likely tokens** more often. Research shows hallucination rates generally **go up as temperature goes up**.
+- **Example:** for "What is the capital of Australia?", the model might give "Canberra" 85% probability and "Sydney" 12%. At a high temperature it will sometimes say Sydney. At temperature 0 it always picks Canberra.
+- **The important correction:** **temperature 0 does not stop hallucination.** If the model's most likely answer is already wrong (because it never learned the fact), temperature 0 just gives that wrong answer **every time, confidently**. Temperature is a **contributor**, not the root cause. The root causes are missing knowledge, missing context and the habit of guessing.
+
+**12. Long answers and multi-step reasoning (errors snowball).**
+Each token is generated from the previous ones. One early mistake gets **built on** by everything after it, so long answers and long reasoning chains have more chances to drift.
+
+---
+
+## Part 2: How to prevent or reduce hallucinations
+
+**Key truth:** hallucinations can be **reduced a lot, but not removed completely**. So use **several layers**, and always verify high-stakes outputs.
+
+### Layer 1: Better prompts (cheapest, do this first)
+
+- **Write a clear, specific system prompt:** role, task, rules and output format, with no conflicting instructions.
+- **Allow "I don't know":** this is one of the simplest and most effective fixes.
+- **Restrict to the given context:** "Answer only from the documents below. Don't use outside knowledge."
+- **Quotes first, then answer:** for long documents, ask the model to first extract the exact quotes relevant to the question, then answer **only** from those quotes.
+- **Ask for citations:** every claim must point to a source chunk. Claims without a source get removed.
+- **Avoid leading questions** and don't force a fixed number of items ("give me exactly 10 sources").
+- **Give examples (few-shot)**, including one where the right answer is "I don't know".
+
+**Example system prompt:**
+
+```text
+You are a support assistant. Answer ONLY using the documents in <docs>.
+- First, find the exact quotes from <docs> that answer the question.
+- Then answer using only those quotes, and cite the document ID for each claim.
+- If the documents don't contain the answer, reply exactly:
+  "I don't have that information. Please contact support."
+- Never guess numbers, dates, names or links.
+```
+
+### Layer 2: Better context (fixes "too much" and "missing" context)
+
+- **Fewer, better chunks:** retrieve wide (top 50), then **rerank** and send only the best 3–5. Quality beats quantity.
+- **Put key information at the start or end** of the context, not buried in the middle.
+- **Manage long conversations:** summarise or trim old chat history instead of sending everything again.
+- **Stay well below the context limit.** Test how your model performs at your actual context length.
+
+### Layer 3: Better retrieval in RAG (fixes "model doesn't have the right context")
+
+- **Improve recall:** hybrid search (vector + BM25), query rewriting, good chunking that keeps headers and tables whole.
+- **Measure it:** track **recall@k** and **precision@k** on an evaluation set (see Evaluation Metrics above).
+- **Relevance threshold:** if no chunk is relevant enough, **don't call the LLM with weak context**. Reply "I don't know", or fall back to another source (the Corrective RAG idea).
+- **Keep the knowledge base fresh:** remove outdated documents, and add dates and versions as metadata so filters can pick the latest one.
+
+### Layer 4: Generation settings
+
+- **Low temperature (about 0–0.3)** for factual tasks like Q&A, extraction and classification.
+- **Higher temperature** only for creative tasks (stories, brainstorming), where variety is the goal.
+- **Structured output (JSON schema)** for extraction tasks, so the model can't add free-form extra claims.
+
+### Layer 5: Verify the answer
+
+- **Use tools for facts and maths:** let the model call a calculator, run code, query a database or search the web instead of "remembering".
+- **Self-consistency (Best-of-N):** ask the same question several times. If the answers **disagree**, it's a sign of hallucination, so flag it or say "I'm not sure". (SelfCheckGPT is based on this idea.)
+- **Chain-of-Verification (CoVe):**
+  1. The model writes a draft answer.
+  2. It writes verification questions about the facts in the draft.
+  3. It answers each question **separately**, without seeing the draft, so it isn't biased by it.
+  4. It fixes the draft based on those answers.
+- **Grounding check (LLM-as-a-judge):** a second model checks whether every claim in the answer is supported by the retrieved context, and removes or flags unsupported claims.
+
+### Layer 6: System-level safety and monitoring
+
+- **Guardrails:** validate the output format, block answers with no citations, and check that numbers or IDs exist in the source.
+- **Human in the loop:** for high-stakes areas (medical, legal, finance), a person reviews before the answer is used.
+- **Evals:** measure **faithfulness** and **answer relevancy** (RAGAS or LLM-as-a-judge) on a test set before every release.
+- **Monitoring and feedback:** track thumbs-down answers and sample real conversations to find new hallucination patterns.
+- **Model choice:** newer and reasoning models usually hallucinate less, and fine-tuning on your domain, with examples of saying "I don't know", can also help.
+
+---
+
+## Cause → fix cheat sheet
+
+| Cause | Main fix |
+|---|---|
+| Unclear or conflicting prompt | Clear system prompt, no conflicting rules, few-shot examples |
+| No permission to say "I don't know" | Explicitly allow "I don't know" |
+| False premise or leading question | Tell the model to check the premise and correct it |
+| Too much context (context rot, lost in the middle) | Fewer, reranked chunks; key info at start or end; summarise history |
+| Missing or wrong context in RAG | Better retrieval (hybrid search, rerank), relevance threshold, fresh documents |
+| High temperature | Low temperature for factual tasks |
+| Rare facts or knowledge cutoff | RAG or tools (search, database) instead of model memory |
+| Long answers, errors snowball | Break into steps, verify each step (CoVe) |
+| Tool failures | Pass tool errors to the model and tell it to report them, not invent results |
+| Any remaining hallucination | Citations, grounding checks, guardrails, human review, evals |
+
+---
+
+## Interview Q
+
+**Q:** Why do LLMs hallucinate, and how would you reduce it in a production system?
+
+**A (60 sec):** "A hallucination is a confident answer that's false or not supported by the given context. The root cause is that LLMs are trained to predict plausible text, not verified facts, so for rare facts or anything after the training cutoff they still produce a fluent guess. Training and benchmarks also reward guessing over saying 'I don't know'. In applications it gets worse with vague or conflicting prompts, false-premise questions, missing or wrong context in RAG, overly long contexts where key information gets lost in the middle, and high temperature. Temperature isn't the root cause, though: at temperature 0 a model that doesn't know the fact is still confidently wrong. I'd reduce it in layers. First, a clear prompt that restricts answers to the context and allows 'I don't know'. Then good retrieval with reranking, plus a relevance threshold so we don't answer from weak context. Then low temperature, quotes and citations for every claim, verification like self-consistency or a grounding check, guardrails, and faithfulness evals plus monitoring in production. It can't be removed completely, so high-stakes outputs still need human review."
+
+---
+
+## Flashcards
+
+Tap a question to reveal the answer.
+
+<details>
+<summary><b>What is the root cause of LLM hallucination?</b></summary>
+
+LLMs are trained to predict plausible next tokens, not verified facts. When they don't know something, they still produce a fluent, confident guess.
+</details>
+
+<details>
+<summary><b>Factuality vs faithfulness hallucination?</b></summary>
+
+Factuality: wrong about the real world. Faithfulness: doesn't follow the given context or instructions (for example, adds facts that aren't in the document).
+</details>
+
+<details>
+<summary><b>Does temperature 0 stop hallucinations?</b></summary>
+
+No. It removes randomness, but if the model's most likely answer is wrong, it gives that wrong answer every time. Low temperature reduces hallucinations but doesn't fix missing knowledge.
+</details>
+
+<details>
+<summary><b>Why can too much context cause hallucination?</b></summary>
+
+Quality drops as context grows (context rot). Information in the middle gets missed (lost in the middle), and irrelevant chunks distract the model. If the window overflows, content is cut off.
+</details>
+
+<details>
+<summary><b>What should a RAG system do when no relevant chunk is found?</b></summary>
+
+Not answer from weak context: reply "I don't know" or fall back to another source, using a relevance threshold.
+</details>
+
+<details>
+<summary><b>What is Chain-of-Verification (CoVe)?</b></summary>
+
+Draft an answer → write verification questions → answer each one independently → fix the draft based on the answers.
+</details>
+
+<details>
+<summary><b>What is the simplest prompt fix for hallucination?</b></summary>
+
+Explicitly allow the model to say "I don't know", and tell it to answer only from the provided context.
+</details>
+
+<details>
+<summary><b>How does self-consistency detect hallucination?</b></summary>
+
+Ask the same question several times. If the answers disagree with each other, the model is probably unsure or making things up.
+</details>
+
+</details>
