@@ -70,3 +70,28 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** throughput decides how many GPUs you need and what each token costs.
 
 </details>
+
+<details>
+<summary><b>KV cache (Key-Value cache)</b></summary>
+
+**Definition:** Memory where an LLM keeps the **keys and values** (from the attention layers) of every token it has already processed, so it doesn't have to recompute them for each new token.
+
+**Simple example:** To write token 101, the model needs to "look back" at tokens 1 to 100. Without a KV cache it recomputes keys and values for all 100 tokens at every step. With a KV cache, it reuses the stored ones and only computes them for the one new token. It's like keeping your rough-work notes instead of redoing every calculation from the start.
+
+**How it fits into generation:**
+- **Prefill:** the model reads the whole prompt and fills the KV cache (this is why long prompts raise **TTFT**).
+- **Decode:** each new output token adds one more entry to the cache.
+
+**The catch: it uses a lot of GPU memory.** It grows with the number of tokens and the number of users.
+- Rough formula: `size = 2 (K and V) × layers × KV heads × head size × tokens × bytes per value`
+- Example: a 7B model like Llama 2 7B (32 layers, 32 heads, head size 128, 16-bit values) needs about **0.5 MB per token**, so one 4,000-token conversation takes about **2 GB**.
+
+**How systems save KV cache memory:**
+- **PagedAttention (vLLM):** stores the cache in small blocks, like pages in an operating system, so less memory is wasted.
+- **GQA / MQA:** several query heads share the same keys and values, so there is less to store.
+- **KV cache quantization:** stores values in 8 bits instead of 16.
+- **Prefix (prompt) caching:** reuses the cache for a shared start of the prompt, like the same system prompt sent to every user.
+
+**Why it matters:** it makes generation much faster, but its memory use decides how many users (batch size) and how long a context one GPU can serve.
+
+</details>
