@@ -95,3 +95,26 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it makes generation much faster, but its memory use decides how many users (batch size) and how long a context one GPU can serve.
 
 </details>
+
+<details>
+<summary><b>Embeddings</b></summary>
+
+**Definition:** A list of numbers (a vector) that represents the **meaning** of a piece of text, an image or other data. An embedding model turns the input into this vector, so that things with similar meaning end up close to each other.
+
+**Simple example:** "How do I reset my password?" and "I forgot my login" share almost no words, but their embeddings are close together. "Best pizza in town" lands far away from both. That's how a search can find the right answer even when the user words it differently.
+
+**How it works:**
+- You send text to an **embedding model** and get back a fixed-length vector, for example 1,536 numbers for OpenAI's `text-embedding-3-small` (3,072 for `text-embedding-3-large`).
+- To compare two embeddings, you measure how close they are, usually with **cosine similarity**.
+- In RAG, every chunk is embedded once and stored in a **vector database**. At query time, the question is embedded and the closest chunks are returned.
+
+**Trade-offs:**
+- **Bigger vectors** can capture more detail but cost more storage and make search slower. Some models let you ask for shorter vectors.
+- **Similar is not always relevant**, and embeddings often miss exact terms like product codes or IDs. That's why many systems add keyword search (BM25).
+- Vectors from **different models can't be compared**. If you change the embedding model, you must re-embed everything.
+
+**Common tools:** OpenAI, Cohere, Voyage AI and Google embedding APIs, open models like BGE and E5 (through Sentence Transformers), and vector stores like pgvector, Pinecone, Qdrant and Weaviate.
+
+**Why it matters:** embeddings power semantic search, RAG retrieval, recommendations, clustering, deduplication and embedding-based routing.
+
+</details>
