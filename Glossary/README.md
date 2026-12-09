@@ -118,3 +118,25 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** embeddings power semantic search, RAG retrieval, recommendations, clustering, deduplication and embedding-based routing.
 
 </details>
+
+<details>
+<summary><b>Tokens and tokenization</b></summary>
+
+**Definition:** A **token** is the basic unit of text an LLM reads and writes. It can be a whole word, part of a word, a space plus a word, a punctuation mark or a single character. **Tokenization** is the step that splits text into tokens and maps each one to a number (a token ID) from the model's fixed vocabulary.
+
+**Simple example:** A common word like "the" is usually one token, while a rare word like "tokenization" may be split into pieces such as "token" + "ization". The model never sees letters, only the list of token IDs.
+
+**How it works:**
+- Most modern LLMs use **subword** tokenizers, such as **Byte Pair Encoding (BPE)**. BPE starts from single characters or bytes and repeatedly merges the most frequent pairs into new tokens, so common words become one token and rare words are built from pieces.
+- Each model family has **its own tokenizer and vocabulary**, so the same text gives a different token count on different models.
+- Everything is counted in tokens: the input prompt, the output, the **context window** limit, rate limits and API pricing.
+
+**Trade-offs:**
+- **Not all text is equal:** languages other than English, code and long numbers often need more tokens for the same meaning, so they cost more and fill the context faster.
+- **Odd behaviour at the character level:** because the model sees chunks, not letters, tasks like counting letters or reversing a word can go wrong.
+
+**Common tools:** tiktoken (OpenAI models), Hugging Face Tokenizers, SentencePiece, and the token-counting endpoints some model APIs offer.
+
+**Why it matters:** token counts decide cost, latency (**TTFT** and **TPS** are measured in tokens) and how much fits into a prompt, so it's worth counting tokens with the model's real tokenizer rather than guessing.
+
+</details>
