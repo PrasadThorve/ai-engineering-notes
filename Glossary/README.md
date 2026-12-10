@@ -140,3 +140,28 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** token counts decide cost, latency (**TTFT** and **TPS** are measured in tokens) and how much fits into a prompt, so it's worth counting tokens with the model's real tokenizer rather than guessing.
 
 </details>
+
+<details>
+<summary><b>Context window</b></summary>
+
+**Definition:** The maximum number of **tokens** a model can handle in one request. It is the model's working memory for that call: everything it can "see" at once has to fit inside it.
+
+**Simple example:** If a model has a 200K-token window and your system prompt, chat history and retrieved documents already use 190K tokens, only about 10K tokens are left for the model's answer.
+
+**What counts towards it:**
+- The **input**: system prompt, all earlier messages, tool definitions, tool results, documents and images.
+- The **output** the model generates in that turn (including any reasoning or "thinking" tokens).
+- Cached prompt prefixes still take up space; caching saves cost and time, not room.
+
+**What happens when it's full:** depending on the API, the request is rejected with an error, or generation stops early when the limit is reached. Some apps silently drop the oldest messages, which can quietly remove important instructions.
+
+**Trade-offs:**
+- **Bigger is not automatically better:** as the context grows, models tend to miss or mix up details (often called **context rot**, or "lost in the middle" for facts buried mid-prompt).
+- **Long prompts cost more** and increase latency (**TTFT** grows with input length), and they need more **KV cache** memory on the server.
+- **Max output tokens** is a separate, smaller limit on how long a single answer can be.
+
+**Common techniques:** RAG (send only the relevant chunks), summarising or compacting old conversation turns, trimming old tool results, and counting tokens before sending.
+
+**Why it matters:** the context window decides how much history, documents and instructions you can give the model in one call, so managing what goes into it is a core part of building reliable LLM apps.
+
+</details>
