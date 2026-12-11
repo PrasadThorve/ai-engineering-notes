@@ -165,3 +165,25 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** the context window decides how much history, documents and instructions you can give the model in one call, so managing what goes into it is a core part of building reliable LLM apps.
 
 </details>
+
+<details>
+<summary><b>Temperature and top-p</b></summary>
+
+**Definition:** Two settings that control how an LLM picks each next token. At every step the model gives each possible token a probability. **Temperature** makes those probabilities sharper or flatter, and **top-p** (also called **nucleus sampling**) limits the choice to the most likely tokens.
+
+**Simple example:** After "The sky is", the model might give "blue" 70%, "clear" 15%, "grey" 8% and "falling" 0.1%. At a low temperature it almost always says "blue". At a high temperature, "clear", "grey" and even "falling" come up more often. With top-p = 0.9, it only picks from "blue", "clear" and "grey" (70 + 15 + 8 = 93%, the smallest group that reaches 90%), so "falling" can never be chosen.
+
+**How it works:**
+- **Temperature** divides the model's raw scores (logits) by T before they are turned into probabilities. Below 1, likely tokens become even more likely; above 1, the distribution flattens and rare tokens get picked more. At 0, the model effectively always takes the single most likely token (greedy decoding).
+- **Top-p** sorts tokens by probability, keeps the smallest set whose total reaches p, and samples only from that set. Unlike a fixed **top-k** cutoff, the set shrinks when the model is confident and grows when it isn't.
+
+**Typical settings:** low temperature (about 0–0.3) for extraction, classification, code and factual Q&A, where consistency matters; higher (about 0.7–1) for brainstorming and creative writing, where variety helps.
+
+**Things to know:**
+- Ranges differ by API: OpenAI accepts temperature from 0 to 2, Anthropic from 0 to 1, and both default to 1.
+- Providers recommend changing temperature **or** top-p, not both. Some newer models accept only one of the two, and many reasoning models don't let you change them at all.
+- Temperature 0 makes output more consistent, not more correct, and hosted APIs can still return slightly different text for the same prompt.
+
+**Why it matters:** these are the main knobs for trading consistency against variety. Bad settings give either bland, repetitive text or random, off-topic answers, and they're one of the first things to check when outputs change between runs.
+
+</details>
