@@ -187,3 +187,23 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** these are the main knobs for trading consistency against variety. Bad settings give either bland, repetitive text or random, off-topic answers, and they're one of the first things to check when outputs change between runs.
 
 </details>
+
+<details>
+<summary><b>Prefill vs decode</b></summary>
+
+**Definition:** The two phases an LLM goes through for every request. **Prefill** reads the whole prompt in one pass, fills the **KV cache** and produces the first output token. **Decode** then writes the rest of the answer one token at a time, feeding each new token back in for the next step.
+
+**Simple example:** You send a 2,000-token prompt and get a 300-token answer. Prefill processes all 2,000 prompt tokens together, and the first word appears. Decode then runs one small step for each remaining output token until the answer is done.
+
+**How they differ:**
+- **Prefill is compute-bound:** all prompt tokens are processed in parallel, so the GPU's maths power is the limit. It sets **TTFT**.
+- **Decode is memory-bandwidth-bound:** each step handles only one new token per request, but still has to read the model weights and the KV cache from GPU memory. It sets **TPS** (also measured as inter-token latency or time per output token).
+- So a long prompt mostly adds waiting before the answer starts, while a long answer mostly adds time to finish it.
+
+**The serving trade-off:** putting a big prefill into a batch of decoding requests makes those users' streams stall (worse TPS), but making new requests wait behind decodes delays their first token (worse TTFT). Two common fixes:
+- **Chunked prefill:** splits long prompts into smaller pieces and mixes them with decode steps. vLLM, for example, schedules pending decode steps first and fills the rest of each batch with prompt chunks.
+- **Disaggregated serving:** runs prefill and decode on separate GPUs and sends the KV cache from one to the other, so each pool can be sized and tuned on its own (the idea behind research systems like DistServe).
+
+**Why it matters:** the two phases stress different parts of the hardware, so knowing which one is slow tells you what to fix. A slow first token points to prefill (shorter prompts, prompt caching); slow streaming points to decode (smaller or quantized models, speculative decoding, smaller batches).
+
+</details>
