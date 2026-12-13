@@ -207,3 +207,26 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** the two phases stress different parts of the hardware, so knowing which one is slow tells you what to fix. A slow first token points to prefill (shorter prompts, prompt caching); slow streaming points to decode (smaller or quantized models, speculative decoding, smaller batches).
 
 </details>
+
+<details>
+<summary><b>Continuous batching</b></summary>
+
+**Definition:** A way for an inference server to batch requests where the batch is rebuilt at **every decode step**, not once per batch. Finished requests leave right away and waiting requests join at the next step. It's also called **in-flight batching** (TensorRT-LLM's name) or **iteration-level scheduling** (the term from the Orca paper, OSDI 2022, which first described it).
+
+**Simple example:** Eight requests share a batch. One needs a 500-token answer, the other seven need about 50. With **static batching**, the seven short ones finish early but their slots sit idle for the remaining ~450 steps, and new requests wait until the whole batch is done. With continuous batching, each freed slot goes to a waiting request at the next step, so the GPU stays busy and new users start sooner.
+
+**How it works:**
+- The scheduler runs a loop: each step it picks which requests to run, does one forward pass, and hands each request its next token.
+- A request that hits its stop token or length limit is removed, and its **KV cache** memory is freed.
+- New requests join when there is room, which mostly means free KV cache memory. **PagedAttention** (vLLM) wastes less of that memory, so more requests fit at once.
+
+**Trade-offs:**
+- **Much higher throughput and shorter queueing**, but each user's **TPS** can drop a little as the batch grows.
+- A newcomer's **prefill** can stall decoding for everyone else in the batch. **Chunked prefill** splits long prompts across several steps to limit this.
+- If KV cache memory runs out, the server must pause some requests. vLLM, for example, preempts them and recomputes their cache later, which adds latency for those users.
+
+**Common tools:** vLLM, SGLang, TensorRT-LLM and Hugging Face TGI all use it. In vLLM, `max_num_seqs` (requests per batch) and `max_num_batched_tokens` (tokens per step) are the main limits to tune.
+
+**Why it matters:** it's a big part of why modern inference servers get far more throughput from the same GPU than simple batching, which lowers the cost per token. Its batch limits are the knobs that trade throughput against **TTFT** and **TPS**.
+
+</details>
