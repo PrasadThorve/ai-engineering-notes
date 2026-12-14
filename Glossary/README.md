@@ -230,3 +230,29 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's a big part of why modern inference servers get far more throughput from the same GPU than simple batching, which lowers the cost per token. Its batch limits are the knobs that trade throughput against **TTFT** and **TPS**.
 
 </details>
+
+<details>
+<summary><b>Speculative decoding</b></summary>
+
+**Definition:** A way to make LLM text generation faster without changing the output. A small, fast **draft** (often a smaller model) guesses the next few tokens, and the large **target** model checks all of those guesses in a single forward pass. Every guess it accepts is a token it didn't have to generate one step at a time.
+
+**Simple example:** The answer so far is "The capital of France". The draft guesses four tokens: " is", " Paris", ",", " which". The target checks all four at once, agrees with " is" and " Paris", but would have written "." instead of ",". So it keeps " is Paris", adds its own ".", and throws away " which". One pass of the big model produced three tokens instead of one.
+
+**How it works:**
+- **Draft:** propose k tokens cheaply (k is usually small, a handful of tokens).
+- **Verify:** the target scores all k positions in one forward pass. That costs about the same as making one token, because decode is limited by reading the weights from GPU memory, not by maths.
+- **Accept:** keep guesses from left to right until the first one the target rejects, replace it with the target's own token and drop the rest. So every round gives at least one token.
+- A rejection-sampling rule makes the output follow the target model's own distribution (up to hardware numerics), so quality stays the same and no retraining is needed.
+
+**Kinds of drafts:** a smaller model from the same family (usually sharing the tokenizer), extra layers or heads trained on top of the target (EAGLE, MTP), or no model at all: **n-gram / prompt lookup** copies likely tokens from the prompt, which works well when the answer repeats the input, such as code edits.
+
+**Trade-offs:**
+- The speedup depends on the **acceptance rate**: how often the draft guesses what the target would have said. The original papers reported about 2–3× faster decoding (T5-XXL, and Chinchilla 70B).
+- Drafting and rejected guesses cost extra compute and GPU memory. Gains are biggest at low to medium load; with large batches the GPU is already busy and the gain shrinks.
+- It improves **TPS** (time between tokens), not **TTFT**, because prefill is unchanged.
+
+**Common tools:** vLLM (`--speculative-config`, with methods like draft model, n-gram, EAGLE and MTP), SGLang, TensorRT-LLM, and Hugging Face Transformers, where it's called assisted generation.
+
+**Why it matters:** decode is the slow, memory-bound part of generation, and this is one of the few ways to speed it up without changing the model's answers. It's most useful where streaming speed matters, like chat and coding assistants.
+
+</details>
