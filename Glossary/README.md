@@ -256,3 +256,26 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** decode is the slow, memory-bound part of generation, and this is one of the few ways to speed it up without changing the model's answers. It's most useful where streaming speed matters, like chat and coding assistants.
 
 </details>
+
+<details>
+<summary><b>Quantization</b></summary>
+
+**Definition:** Storing a model's numbers (mainly its weights, sometimes also activations and the **KV cache**) with fewer bits, for example 8-bit or 4-bit values instead of 16-bit floats. The model gets smaller and usually cheaper to run, in exchange for a small loss in accuracy.
+
+**Simple example:** A 7B-parameter model in 16-bit (2 bytes per weight) needs about 14 GB just for its weights. In 8-bit that's about 7 GB, and in 4-bit about 3.5 GB (plus a little extra for scale factors), so it can fit on a smaller GPU or even a laptop.
+
+**How it works:**
+- Each small group of weights is mapped from floats to a few fixed levels (256 for 8-bit, only 16 for 4-bit), and a **scale** is stored per group to map them back. Smaller groups keep more accuracy but store more scales.
+- **Weight-only** quantization (for example 4-bit weights with 16-bit maths) mainly saves memory and speeds up memory-bound **decode**. Quantizing **weights and activations** (for example FP8 or INT8) can also speed up the maths, but only on GPUs with hardware support for it.
+- **Post-training quantization** works on a finished model. Some methods quantize on the fly when the model loads (bitsandbytes); others use a small calibration dataset to keep accuracy higher (GPTQ, AWQ). **Quantization-aware training** simulates low precision during training for better quality, but needs a training run.
+
+**Trade-offs:**
+- **Quality drops as bits shrink:** 8-bit is usually very close to the original, 4-bit keeps most of the quality, and below 4 bits the loss becomes noticeable. Always check on your own evals.
+- **Not always faster:** speed depends on the kernels and the GPU. bitsandbytes, for example, saves memory but doesn't guarantee a speedup.
+- **Frees memory:** smaller weights leave more room for the **KV cache**, so a server can run bigger batches and longer contexts.
+
+**Common tools:** bitsandbytes (8-bit and 4-bit, also the standard for QLoRA fine-tuning), GPTQ and AWQ (4-bit with calibration), GGUF files for llama.cpp and Ollama, and FP8 or INT8 schemes in vLLM and TensorRT-LLM.
+
+**Why it matters:** it's one of the main ways to cut serving cost. The same model fits on fewer or cheaper GPUs, smaller weights give faster **TPS**, and many open models are shared in quantized versions ready to run.
+
+</details>
