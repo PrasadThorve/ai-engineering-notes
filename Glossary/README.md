@@ -279,3 +279,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's one of the main ways to cut serving cost. The same model fits on fewer or cheaper GPUs, smaller weights give faster **TPS**, and many open models are shared in quantized versions ready to run.
 
 </details>
+
+<details>
+<summary><b>LoRA (Low-Rank Adaptation)</b></summary>
+
+**Definition:** A cheap way to fine-tune a large model. Instead of updating all of its weights, LoRA **freezes** the original model and trains a pair of small extra matrices (an **adapter**) next to some of its weight matrices. Only the adapter is trained and saved.
+
+**Simple example:** One 4,096 × 4,096 weight matrix holds about 16.8 million numbers. With LoRA at rank 8, you train two thin matrices instead: 4,096 × 8 and 8 × 4,096, about 65,000 numbers in total, roughly 0.4% of the original. Do that for the chosen layers and fine-tuning needs far less GPU memory, and the saved adapter is tiny compared with the model.
+
+**How it works:**
+- For a frozen weight matrix **W**, LoRA learns an update **B × A**, where A and B are thin matrices with a small inner size called the **rank** (r, such as 8 or 16). The layer's output becomes W·x + B·A·x, scaled by a factor (alpha ÷ r).
+- B starts at zero, so training begins from exactly the original model.
+- After training, B × A can be **merged** into W, so there's no extra inference latency. Or keep it separate and swap adapters per task while the base model stays loaded.
+- In the original paper (GPT-3 175B), it cut trainable parameters by about 10,000× and GPU memory by about 3× compared with full fine-tuning.
+
+**Trade-offs:**
+- **Much cheaper** in GPU memory, training time and storage, and one base model can serve many adapters.
+- **Can learn less than full fine-tuning** when the task needs a lot of new knowledge (one study found a clear gap on code and maths), but it also **forgets less** of what the base model already knew.
+- Quality depends on the **rank**, the **alpha** and which layers you target (attention only, or all linear layers).
+
+**Common tools:** Hugging Face PEFT (`LoraConfig` with `r`, `lora_alpha` and `target_modules`; `merge_and_unload()` to merge), **QLoRA** (LoRA on top of a 4-bit quantized base model, which fit 65B fine-tuning on a single 48 GB GPU), and vLLM, which can serve many LoRA adapters on one base model and pick one per request.
+
+**Why it matters:** it's one of the most widely used ways to customise open models for a task, tone or format without the cost of full fine-tuning, and it makes "one base model, many small adapters" a practical way to serve many use cases.
+
+</details>
