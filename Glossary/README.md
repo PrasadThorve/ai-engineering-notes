@@ -303,3 +303,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's one of the most widely used ways to customise open models for a task, tone or format without the cost of full fine-tuning, and it makes "one base model, many small adapters" a practical way to serve many use cases.
 
 </details>
+
+<details>
+<summary><b>Reranker</b></summary>
+
+**Definition:** A model that takes a query and a short list of candidate documents (for example, chunks returned by a first search) and puts them in order of how relevant each one really is to the query. In RAG it's the second stage: a fast search finds many possible chunks, and the reranker picks the few the LLM will actually see.
+
+**Simple example:** A user asks "How do I reset my router's admin password?". Vector search returns 50 chunks, including some about Wi-Fi passwords and account passwords because they look similar. The reranker scores every (question, chunk) pair, moves the chunk with the actual reset steps to the top, and only the best 5 go into the prompt.
+
+**How it works:**
+- Most rerankers are **cross-encoders**: the query and one document go through a transformer **together**, so every query word can attend to every document word, and the model outputs a single relevance score.
+- An embedding model (a **bi-encoder**) instead encodes the query and each document **separately**. Document vectors can be computed once and stored, which is why it's fast enough to search millions of chunks.
+- A cross-encoder can't precompute anything: it runs once per (query, document) pair at query time. So it's only used on the top candidates from the first stage, such as the top 50–100.
+- Other kinds: an **LLM used as a reranker** (prompted to judge or order the candidates), and **late-interaction** models like ColBERT, which keep one vector per token and compare them at query time, a middle ground between the two.
+
+**Trade-offs:**
+- **Better precision:** its scores are usually more accurate than first-stage similarity scores, so fewer off-topic chunks reach the LLM.
+- **Extra latency and cost:** one more model call per query, which grows with the number and length of the candidates.
+- **Can't fix poor recall:** it only re-orders what the first stage found. If the right chunk isn't among the candidates, the reranker can't bring it back.
+
+**Common tools:** hosted APIs such as Cohere Rerank (send a query and a list of documents, get back each document's index and a relevance score), open models such as BAAI's bge-reranker family and the MS MARCO cross-encoders (run with the `CrossEncoder` class in sentence-transformers), and built-in reranking steps in search engines such as Elasticsearch.
+
+**Why it matters:** "retrieve wide, then rerank" is one of the simplest ways to improve RAG answers. The first stage is tuned for **recall**, the reranker for **precision**, and the LLM gets a short, clean context, without reindexing any documents.
+
+</details>
