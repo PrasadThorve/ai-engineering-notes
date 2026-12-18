@@ -327,3 +327,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** "retrieve wide, then rerank" is one of the simplest ways to improve RAG answers. The first stage is tuned for **recall**, the reranker for **precision**, and the LLM gets a short, clean context, without reindexing any documents.
 
 </details>
+
+<details>
+<summary><b>BM25</b></summary>
+
+**Definition:** A classic ranking formula for **keyword search**. For a query, it scores each document by how often the query's words appear in it, how rare those words are across the whole collection, and how long the document is. It's the default ranking in Elasticsearch and other Lucene-based search engines, and the "keyword" half of most **hybrid search** setups in RAG. "BM" stands for "best matching"; it comes from the Okapi search system built at City University London in the 1980s and 1990s.
+
+**Simple example:** You search "printer error E1042". Most documents contain "printer", so that word adds little to the score. Only three documents mention "E1042", so it adds a lot, and those three rise to the top. A short troubleshooting note that mentions "E1042" twice ranks above a 50-page manual that mentions it once.
+
+**How it works:**
+- **Term frequency, with saturation:** more matches give a higher score, but each extra repeat adds less than the one before, so repeating a word 50 times doesn't win. The parameter **k1** controls how quickly it levels off (default 1.2 in Elasticsearch).
+- **Rarity (IDF):** words that appear in few documents count for much more than common ones.
+- **Length normalisation:** a match in a short document counts more than the same match in a long one. The parameter **b** (from 0 to 1, default 0.75) sets how much length matters; b = 0 ignores length completely.
+- The document's final score is the sum of these weighted scores over every query word.
+
+**Trade-offs:**
+- **Strong on exact terms:** product codes, error IDs, names and jargon that embeddings often blur. It needs no model or GPU, it's fast, and every score can be explained.
+- **No understanding of meaning:** "reset password" won't find "forgot my login" unless the words overlap, and results depend on how text is split into words (stemming, stop words, language analysers).
+- That's why RAG systems often run BM25 alongside vector search, merge the two result lists (for example with Reciprocal Rank Fusion) and then apply a **reranker**.
+
+**Common tools:** Elasticsearch, OpenSearch and Apache Solr (all built on Apache Lucene, whose default scoring is BM25), Python libraries such as `rank_bm25` and `bm25s` for small in-memory indexes, and vector databases that offer built-in keyword search for hybrid queries.
+
+**Why it matters:** it's a fast, cheap and surprisingly strong retrieval baseline. Adding it next to embeddings is one of the easiest ways to stop a RAG system from missing documents that contain the exact words the user typed.
+
+</details>
