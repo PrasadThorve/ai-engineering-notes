@@ -351,3 +351,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's a fast, cheap and surprisingly strong retrieval baseline. Adding it next to embeddings is one of the easiest ways to stop a RAG system from missing documents that contain the exact words the user typed.
 
 </details>
+
+<details>
+<summary><b>Hybrid search</b></summary>
+
+**Definition:** Running a **keyword search** (usually BM25) and a **vector search** (embeddings) for the same query, then merging the two result lists into one ranking. Keyword search catches exact words such as names, codes and IDs; vector search catches meaning when the words are different. Together they miss less than either one alone.
+
+**Simple example:** A user asks "Can't log in after switching phones, error AUTH-417". Vector search finds the article "Moving two-step verification to a new device", even though it shares almost no words with the question. BM25 finds the one support note that mentions "AUTH-417". Hybrid search puts both near the top, so the LLM sees the general fix and the note about that exact error.
+
+**How it works:**
+- Both searches run on the same query, often in parallel, and each returns its own top results (for example, the top 50).
+- **Reciprocal Rank Fusion (RRF):** a document gets 1 / (k + rank) from each list it appears in, and these are added up. It looks only at positions, not raw scores, so BM25 scores and cosine similarities never need to be put on the same scale. k is a constant that stops the very top positions from dominating; Elasticsearch defaults it to 60.
+- **Weighted score fusion:** each list's scores are normalised (for example, the best becomes 1 and the worst 0) and then combined with a weight. In Weaviate, `alpha` sets the balance: 0 is keyword only, 1 is vector only, and the server default is 0.75.
+- The merged list often goes to a **reranker**, which picks the final few chunks for the prompt.
+
+**Trade-offs:**
+- **Better recall** across both kinds of query, for little extra cost, since BM25 is cheap to run.
+- **Two indexes to build and keep in sync**, and more settings to tune: k or the weights, and how many results to take from each side.
+- **Fusion can't fix a bad side:** if one search returns noise, a high weight on it pulls that noise into the top results. Tune the weights against an eval set rather than by guessing.
+
+**Common tools:** Elasticsearch (BM25 and kNN vector results merged with an `rrf` retriever), Weaviate (`hybrid` queries with `alpha`), Qdrant (sparse and dense vector queries fused with RRF or DBSF), Azure AI Search (hybrid queries merged with RRF), and Postgres, combining its built-in full-text search with pgvector.
+
+**Why it matters:** it's one of the cheapest and most reliable ways to improve retrieval in RAG. Users type both natural questions and exact identifiers, and hybrid search handles both without having to pick one.
+
+</details>
