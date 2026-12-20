@@ -375,3 +375,29 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's one of the cheapest and most reliable ways to improve retrieval in RAG. Users type both natural questions and exact identifiers, and hybrid search handles both without having to pick one.
 
 </details>
+
+<details>
+<summary><b>Chunking</b></summary>
+
+**Definition:** Splitting documents into smaller pieces (**chunks**) before they are embedded and indexed for search. In RAG, the chunk is the unit that gets retrieved and put into the prompt, so how the text is cut decides what the LLM can see.
+
+**Simple example:** A 40-page employee handbook is split into chunks of about 400 tokens, each sharing 50 tokens with the next. The question "How many days of parental leave do I get?" now matches the one chunk from the leave section, instead of one embedding for the whole handbook that blurs dozens of topics together.
+
+**How it works:**
+- **Fixed-size:** cut every N tokens or characters, with some **overlap** so text near a boundary appears in both chunks. Simple and predictable, but it can cut a sentence, list or table in half.
+- **Recursive:** split on the biggest natural break first (paragraphs, then lines, then words), and only go smaller when a piece is still too long. LangChain's `RecursiveCharacterTextSplitter` does this with the separators `"\n\n"`, `"\n"`, `" "` and `""`, measuring size in characters.
+- **Structure-aware:** follow the document's own structure: Markdown or HTML headings, functions in code, pages, or table rows kept with their header row.
+- **Semantic:** embed each sentence and start a new chunk where the meaning shifts, that is, where the similarity between neighbouring sentences drops.
+- **Adding context:** keep the document title and section heading with each chunk, or search small chunks but send their larger **parent** section to the LLM. Anthropic's **Contextual Retrieval** has an LLM write a short note (usually 50–100 tokens) that places each chunk in its document, and adds it to the chunk before embedding and **BM25** indexing. In their tests this cut top-20 retrieval failures by 35%, and by 49% when used for BM25 as well.
+
+**Trade-offs:**
+- **Small chunks** match precisely, but each one may lack the context needed to answer, and the index gets bigger.
+- **Large chunks** carry more context, but one embedding has to cover many ideas, so matching gets fuzzier and every retrieved chunk costs more prompt tokens.
+- **Overlap** saves facts that fall on a boundary, but stores duplicate text and can return near-duplicate results.
+- **Respect the embedding model's input limit:** text past it is often cut off without an error. The `all-MiniLM-L6-v2` model card, for example, says input longer than 256 word pieces is truncated by default.
+
+**Common tools:** LangChain text splitters (recursive, Markdown-header, HTML and code splitters), LlamaIndex node parsers such as `SentenceSplitter`, and chunking options built into managed RAG and vector database services.
+
+**Why it matters:** retrieval can only return what chunking created. Some RAG failures that look like model mistakes are really chunking problems: the answer was split across two chunks, or a table lost its header. It's cheap to change, so tune chunk size and overlap against a retrieval eval set instead of guessing.
+
+</details>
