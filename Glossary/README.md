@@ -401,3 +401,30 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** retrieval can only return what chunking created. Some RAG failures that look like model mistakes are really chunking problems: the answer was split across two chunks, or a table lost its header. It's cheap to change, so tune chunk size and overlap against a retrieval eval set instead of guessing.
 
 </details>
+
+<details>
+<summary><b>Cosine similarity</b></summary>
+
+**Definition:** A score for how alike two vectors are, based only on the **angle** between them and not on their length. It runs from **1** (same direction) through **0** (at right angles, nothing in common) to **-1** (opposite directions). In AI systems it's the usual way to compare two **embeddings**: the closer the score is to 1, the closer the meaning.
+
+**Simple example:** Take A = [1, 2], B = [2, 4] and C = [2, -1]. B is twice as long as A but points the same way, so their similarity is 1. C is at a right angle to A, so their similarity is 0. With text it works the same way in hundreds of dimensions: "reset my password" scores higher against "I forgot my login" than against "best pasta recipe".
+
+**How it works:**
+- **Formula:** cos(A, B) = (A · B) / (|A| × |B|). Multiply the vectors number by number and add up the results (the **dot product**), then divide by both lengths.
+- For A and B above: (1×2 + 2×4) / (√5 × √20) = 10 / 10 = 1.
+- **Normalise once, then use the dot product:** if every vector is scaled to length 1, the division disappears and the dot product gives the same score with less work. Qdrant does this for you: it normalises vectors on upload when the metric is cosine.
+- **Cosine distance** = 1 − cosine similarity, so smaller means closer. Check which one your database returns. In pgvector, `<=>` is cosine distance, and `1 - (a <=> b)` gives the similarity.
+
+**Cosine vs the other metrics:**
+- **Dot product** also counts vector length, so longer vectors score higher. That's useful when length carries meaning, such as popularity in a recommender.
+- **Euclidean distance** measures the straight-line gap between the two points.
+- On length-1 vectors, all three give the **same ranking**, so the choice only affects speed.
+
+**Trade-offs:**
+- **Simple and cheap**, but it only measures closeness in the embedding space. "The refund was approved" and "The refund was not approved" can score high because the topic is the same, so a **reranker** often checks the top results.
+- **Scores aren't comparable between models.** The E5 model cards, for example, say their scores mostly fall between 0.7 and 1.0, and that the order matters, not the absolute value. A cut-off like 0.8 must be tuned for each model on your own data.
+- **Use the metric the embedding model was trained with.** It's normally stated on the model card.
+
+**Why it matters:** it's the comparison behind vector search, RAG retrieval, semantic caching, deduplication and clustering. Mixing up similarity with distance and copying a threshold from another model are common bugs that quietly return the wrong results.
+
+</details>
