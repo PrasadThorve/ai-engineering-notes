@@ -428,3 +428,32 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's the comparison behind vector search, RAG retrieval, semantic caching, deduplication and clustering. Mixing up similarity with distance and copying a threshold from another model are common bugs that quietly return the wrong results.
 
 </details>
+
+<details>
+<summary><b>HNSW (Hierarchical Navigable Small World)</b></summary>
+
+**Definition:** An index for fast **approximate nearest neighbour (ANN)** search over vectors. It links the stored vectors into a graph with several layers, so a search can hop across the data quickly instead of comparing the query with every vector. It was introduced by Yu. A. Malkov and D. A. Yashunin (paper first published in 2016), and it's the default or most common index in many vector databases.
+
+**Simple example:** It works like a road trip: take the motorway to the right region, then main roads, then local streets to the exact address. In HNSW, the top layers hold a few vectors with long jumps between them, and the bottom layer holds every vector, linked to its close neighbours. A query embedding for "refund policy" moves down through the layers and checks only a small fraction of 10 million chunks to find the closest ones.
+
+**How it works:**
+- Each new vector gets a random top layer, and each higher layer is much less likely (an exponentially decaying chance), so every layer is a small subset of the one below. All vectors are in the bottom layer (layer 0).
+- On insert, the vector is linked to its nearest neighbours on each of its layers. **M** sets how many links each node gets.
+- A search starts at an entry point in the top layer, greedily moves to whichever neighbour is closer to the query, then drops a layer and repeats. On the bottom layer it keeps a list of the best **ef** candidates and returns the top k. The paper reports search cost growing roughly logarithmically with the number of vectors.
+
+**Main settings:**
+- **M:** links per node. Higher means better recall but more memory and slower inserts and searches. pgvector and Lucene (Elasticsearch) both default to 16.
+- **ef_construction:** candidate list size while building. Higher builds a better graph, more slowly (pgvector default 64, Lucene 100).
+- **ef_search:** candidate list size per query, never below k. It's the main knob for trading speed against recall, and it changes without a rebuild (pgvector default 40: `SET hnsw.ef_search = 100;`).
+
+**Trade-offs:**
+- **Fast and accurate:** high recall at low latency, and new vectors can be added at any time, unlike IVF indexes that need a training step first.
+- **Approximate:** it can miss some true nearest neighbours, so measure recall against exact (brute-force) search on a sample of queries.
+- **Memory-hungry and slow to build:** the links add memory on top of the vectors (roughly M × 8–10 bytes per vector in hnswlib), it's fastest when everything fits in RAM, and building takes longer than IVF.
+- **Strict filters can hurt:** if a metadata filter is applied after the search, most of the ef candidates may be removed and fewer than k results come back. Many databases offer filtered or iterative search for this.
+
+**Common tools:** hnswlib, FAISS (`IndexHNSWFlat`), pgvector (`USING hnsw`), and vector databases and search engines such as Qdrant, Weaviate, Milvus, Elasticsearch and OpenSearch.
+
+**Why it matters:** it's what keeps vector search fast as a RAG index grows to millions of **embeddings**. M, ef_construction and ef_search are the knobs that trade recall, latency and memory, so they're the first place to look when retrieval is slow or misses chunks it should have found.
+
+</details>
