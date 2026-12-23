@@ -457,3 +457,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's what keeps vector search fast as a RAG index grows to millions of **embeddings**. M, ef_construction and ef_search are the knobs that trade recall, latency and memory, so they're the first place to look when retrieval is slow or misses chunks it should have found.
 
 </details>
+
+<details>
+<summary><b>Function calling (tool calling)</b></summary>
+
+**Definition:** A way for an LLM to ask your application to run a function. You send the model a list of tools, each with a name, a description and a JSON Schema for its arguments. When a tool would help, the model replies with a structured call (the tool's name plus JSON arguments) instead of plain text. Your code runs the function and sends the result back, and the model uses it in its answer. The model never runs anything itself. OpenAI calls it "function calling", Anthropic calls it "tool use", and many people just say "tool calling".
+
+**Simple example:** A user asks a travel assistant "Is it raining in Lisbon right now?". The app offers a `get_weather` tool with a `city` argument. The model replies with a call to `get_weather` with `{"city": "Lisbon"}`. The app calls a weather API, sends back `{"condition": "light rain", "temp_c": 14}`, and the model answers "Yes, light rain and 14 °C."
+
+**How it works:**
+- **Define:** each tool has a `name`, a `description` that says when to use it, and a schema for its inputs (`parameters` in OpenAI's API, `input_schema` in Anthropic's).
+- **Call:** the model returns one or more tool calls, each with an ID. In Anthropic's API the response has `stop_reason: "tool_use"` and `tool_use` blocks; OpenAI's Responses API returns function call items with a `call_id`.
+- **Return:** your code runs the function and sends the output back tagged with that ID (a `tool_result` with `tool_use_id`, or a `function_call_output` with `call_id`). The model then answers or asks for more calls. This loop is the core of most agents.
+- **Control:** `tool_choice` lets the model decide (`auto`, the default), forces a call to any tool or to one named tool, or turns tools off. Models can also return several calls in one turn (parallel tool calls), which can be switched off.
+
+**Trade-offs:**
+- **Arguments can be wrong.** A model can pick the wrong tool, invent a value or send JSON that doesn't match the schema. **Strict mode** (`strict: true` in both OpenAI's and Anthropic's APIs) makes calls follow the schema, but it can't make the values sensible, so still validate them in code.
+- **Tools cost tokens.** Names, descriptions and schemas are sent as input tokens on every request, so a long list of large tools adds cost and latency and makes the right one harder to pick. Offer only the tools the task needs.
+- **Treat every call as untrusted input.** Check permissions in your code, and ask a person to confirm actions that move money, delete data or message people. Text a tool returns (a web page, an email) can also carry **prompt injection**.
+
+**Common tools:** the OpenAI, Anthropic and Google Gemini APIs; open models served through vLLM (with a tool-call parser) or Ollama; frameworks such as LangChain and LlamaIndex that turn ordinary Python functions into tool schemas; and **MCP** servers, which package tools so many apps can use them.
+
+**Why it matters:** it's how an LLM goes from writing text to taking actions: fetching live data, querying a database, booking a meeting. Agents and agentic RAG are built on this loop, so clear tool descriptions, tight schemas and careful handling of results decide most of how well they work.
+
+</details>
