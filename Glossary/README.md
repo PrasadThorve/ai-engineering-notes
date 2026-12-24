@@ -481,3 +481,27 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** it's how an LLM goes from writing text to taking actions: fetching live data, querying a database, booking a meeting. Agents and agentic RAG are built on this loop, so clear tool descriptions, tight schemas and careful handling of results decide most of how well they work.
 
 </details>
+
+<details>
+<summary><b>Structured output</b></summary>
+
+**Definition:** Making an LLM reply in a fixed, machine-readable format, usually JSON that matches a **JSON Schema** you supply, so your code can parse the answer instead of digging it out of free text. The strongest form uses **constrained decoding**: the model is only allowed to produce tokens that keep the output valid against the schema.
+
+**Simple example:** An app sorts incoming support emails. It sends each email with a schema: `category` (one of "billing", "bug" or "other"), `urgent` (true or false) and `summary` (a string). The model replies `{"category": "billing", "urgent": true, "summary": "Charged twice for March"}`, and the app routes the ticket with no text parsing.
+
+**How it works:**
+- **Prompt only:** ask for JSON in the instructions. It often works, but nothing stops a missing field, an extra sentence or a broken bracket.
+- **JSON mode:** guarantees valid JSON, but not your schema. OpenAI's docs put it this way: both give valid JSON, only Structured Outputs also make it match the schema.
+- **Constrained decoding:** at each step the inference engine tracks where the output is in the schema's grammar and masks out every token that would break it, so the model can only pick tokens that keep the JSON valid. vLLM does this with backends such as XGrammar and guidance.
+- **In the APIs:** OpenAI uses `type: "json_schema"` with `strict: true` (in `response_format` for Chat Completions, `text.format` for the Responses API). Anthropic uses `output_config.format` with a JSON schema. `strict: true` on a tool applies the same idea to **function calling** arguments.
+
+**Trade-offs:**
+- **Right shape, not right content.** The schema guarantees a `summary` string, not a true summary. Still check values and business rules in code, for example with Pydantic or Zod.
+- **It can still fail.** A refusal or the max token limit can end a response early, and Anthropic's docs say a response may, in rare cases, not match the schema. Check the stop or finish reason before parsing.
+- **Setup cost:** the schema is compiled into a grammar first, which can add latency to the first request with a new schema. It's cached after that (Anthropic keeps it for up to 24 hours since last use). Only part of JSON Schema is supported, so check each provider's limits.
+
+**Common tools:** the OpenAI, Anthropic and Google Gemini APIs; vLLM and llama.cpp (GBNF grammars) for open models; libraries such as Outlines and Instructor.
+
+**Why it matters:** most LLM calls inside a product are one step in a pipeline: extraction, classification, routing, filling a form. Structured output turns the reply into data the next step can parse every time, which removes a whole class of regex-and-retry bugs.
+
+</details>
