@@ -505,3 +505,28 @@ Keywords and their definitions. Tap a keyword to open it.
 **Why it matters:** most LLM calls inside a product are one step in a pipeline: extraction, classification, routing, filling a form. Structured output turns the reply into data the next step can parse every time, which removes a whole class of regex-and-retry bugs.
 
 </details>
+
+<details>
+<summary><b>MCP (Model Context Protocol)</b></summary>
+
+**Definition:** An open standard for connecting AI applications to outside tools and data. A service is wrapped once as an **MCP server**, and any app that speaks MCP (a chat app, an IDE, an agent) can find and use it, instead of every app building its own integration for every service. Anthropic introduced it in late 2024, and in December 2025 donated it to the Agentic AI Foundation under the Linux Foundation.
+
+**Simple example:** A team writes one MCP server for its issue tracker, with tools such as `search_issues` and `create_issue`. A developer adds it to both an IDE assistant and a desktop chat app. Each app lists the server's tools and offers them to the model. When the model asks to search issues, the app calls the server and passes the result back. No app-specific plugin is needed.
+
+**How it works:**
+- **Three roles:** the **host** is the AI app. Inside it, each **client** keeps a connection to exactly one **server**, and the server exposes the capabilities.
+- **What servers offer:** **tools** (actions the model can call), **resources** (data to read, such as files or records) and **prompts** (reusable templates a user can pick).
+- **Messages:** everything is JSON-RPC 2.0. The client finds tools with `tools/list` and runs one with `tools/call`, and the host passes the tool list to the model as **function calling** definitions.
+- **Transports:** **stdio** for a local server started as a subprocess, and **Streamable HTTP** for a remote one, where each message is an HTTP POST to a single endpoint and the reply comes back as JSON or a server-sent event stream.
+- **Versions matter:** the 2026-07-28 revision made the protocol stateless. The old `initialize` handshake and sessions are gone, and every request carries its own protocol version and client capabilities. Check which revision your SDK and servers support.
+
+**Trade-offs:**
+- **Build once, use in many apps,** but it adds a layer between the model and your API. For one app calling one internal API, plain function calling is simpler.
+- **Every connected tool costs tokens,** because its description goes into the model's context. Connecting many servers makes tool choice slower, costlier and less accurate.
+- **A server is code you trust.** Tool descriptions and results can carry **prompt injection**, and a local server runs with your permissions. Use servers from sources you trust, give them the least access they need, and confirm risky actions. Remote servers use an OAuth-based sign-in flow; local stdio servers take credentials from the environment.
+
+**Common tools:** official SDKs for TypeScript, Python, Go, C# and other languages; MCP-capable apps such as Claude, ChatGPT, Cursor, Gemini, Microsoft Copilot and VS Code; and ready-made servers for file systems, databases, code hosting and many SaaS products.
+
+**Why it matters:** it turns tool integration from an N × M problem (every app times every service) into N + M: each service ships one server and each app adds one client. It has become the common way agents reach tools and data, so its roles, primitives and security risks are basic knowledge for building agents.
+
+</details>
